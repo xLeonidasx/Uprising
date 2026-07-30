@@ -55,6 +55,21 @@
   .i-dot { width:7px; height:7px; border-radius:50%; background:var(--edge); flex-shrink:0; transition:background .2s, box-shadow .2s; }
   .i-dot.live { background:var(--acc); box-shadow:0 0 8px var(--acc); }
 
+
+  .vault { width:100%; max-width:560px; margin-top:26px; background:var(--surface);
+    border:1px solid var(--edge); border-radius:14px; padding:14px 16px; }
+  .v-head { display:flex; align-items:baseline; justify-content:space-between; gap:10px; margin-bottom:10px; }
+  .v-title { font-family:'Barlow Condensed',sans-serif; font-size:12px; font-weight:700;
+    letter-spacing:0.2em; text-transform:uppercase; color:var(--gold2); }
+  .v-last { font-size:10.5px; color:var(--dim); }
+  .v-row { display:flex; gap:8px; }
+  .v-btn { flex:1; background:linear-gradient(135deg,var(--gold),var(--gold2)); color:#17130a; border:none;
+    border-radius:9px; padding:11px; font-family:inherit; font-size:13px; font-weight:600; cursor:pointer; }
+  .v-btn.ghost { background:none; border:1px solid var(--edge); color:var(--muted); }
+  .v-btn:active { transform:scale(0.98); }
+  .v-btn:focus-visible { outline:2px solid var(--gold2); outline-offset:2px; }
+  .v-note { font-size:10.5px; color:var(--dim); line-height:1.55; margin-top:9px; }
+  .v-note.ok { color:#7fbf9a; } .v-note.warn { color:#d9a06a; }
   .g-foot { margin-top:26px; text-align:center; font-size:10.5px; color:var(--dim); line-height:1.7; letter-spacing:0.05em; }
   .g-foot b { color:var(--muted); font-weight:600; }
 
@@ -95,6 +110,15 @@
     <button class="inst" style="--acc:#d4b968" onclick="openApp('gold')" aria-label="Open Gold Standard"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="8"/><path d="M12 8v8M9.5 10c0-1 1-1.7 2.5-1.7s2.5.7 2.5 1.6c0 2.3-5 1.6-5 4 0 1 1 1.7 2.5 1.7s2.5-.7 2.5-1.6" stroke-linecap="round"/></svg><span class="i-text"><span class="i-name">Gold Standard</span><span class="i-epi">The treasury — shifts, tips, the transfer</span></span><span class="i-dot" id="dot-gold" aria-hidden="true"></span></button>
     <button class="inst" style="--acc:#b8871f" onclick="openApp('mess')" aria-label="Open The Mess Hall"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 11h16a8 8 0 0 1-16 0z" stroke-linejoin="round"/><path d="M9 8c0-1.5 1.2-1.5 1.2-3M13.5 8c0-1.5 1.2-1.5 1.2-3" stroke-linecap="round" opacity="0.6"/></svg><span class="i-text"><span class="i-name">The Mess Hall</span><span class="i-epi">The kitchen — recipe cards, prep-day flow</span></span><span class="i-dot" id="dot-mess" aria-hidden="true"></span></button>
   </nav>
+  <div class="vault">
+    <div class="v-head"><span class="v-title">The Vault</span><span class="v-last" id="vLast">no backup yet</span></div>
+    <div class="v-row">
+      <button class="v-btn" onclick="exportAll()">Back up now</button>
+      <button class="v-btn ghost" onclick="document.getElementById('vFile').click()">Restore</button>
+      <input type="file" id="vFile" accept="application/json,.json" hidden onchange="importAll(this)">
+    </div>
+    <div class="v-note" id="vNote">Downloads one file holding every instrument's data. Keep it in your files or cloud drive.</div>
+  </div>
   <div class="g-foot"><span id="storeMode"></span><br>Inside any instrument: the <b>⌂</b> orb (top-left) or <b>Shift + Esc</b> returns to the gate.<br>Instruments stay live once opened — switching back loses nothing mid-session.</div>
 </div>
 
@@ -8869,6 +8893,81 @@ document.getElementById('storeMode').textContent =
   iguHasWS ? 'Saving to Claude storage.' :
   iguHasLS ? 'Saving to this browser — the five library instruments now persist here.' :
   'Memory only — nothing persists after this tab closes.';
+
+
+/* ===== THE VAULT — backup & restore across every instrument ===== */
+const IGU_KEYS = ['iron-gold-ascent','the-carving','the-citadel','gold-standard-fin'];
+const IGU_RISING_PREFIX = 'ironstoa_';
+
+async function collectAll() {
+  const out = { format:'iron-gold-uprising/1', saved:new Date().toISOString(), library:{}, rising:{} };
+  for (const k of IGU_KEYS) {
+    try { const r = await window.iguBridge.get(k); if (r && r.value != null) out.library[k] = r.value; } catch(e){}
+  }
+  try {
+    for (let i = 0; i < localStorage.length; i++) {
+      const k = localStorage.key(i);
+      if (k && k.indexOf(IGU_RISING_PREFIX) === 0) out.rising[k] = localStorage.getItem(k);
+    }
+  } catch(e){}
+  return out;
+}
+
+function vNote(msg, cls) {
+  const el = document.getElementById('vNote');
+  el.textContent = msg; el.className = 'v-note' + (cls ? ' ' + cls : '');
+}
+
+async function exportAll(auto) {
+  try {
+    const data = await collectAll();
+    const n = Object.keys(data.library).length + Object.keys(data.rising).length;
+    if (!n) { vNote('Nothing logged yet — no backup needed.', 'warn'); return; }
+    const stamp = new Date().toISOString().slice(0,10);
+    const blob = new Blob([JSON.stringify(data, null, 2)], {type:'application/json'});
+    const a = document.createElement('a');
+    a.href = URL.createObjectURL(blob);
+    a.download = 'uprising-backup-' + stamp + '.json';
+    document.body.appendChild(a); a.click(); a.remove();
+    setTimeout(() => URL.revokeObjectURL(a.href), 4000);
+    try { localStorage.setItem('igu__lastBackup', new Date().toISOString()); } catch(e){}
+    showLastBackup();
+    vNote('Backed up ' + n + ' record' + (n===1?'':'s') + '. Save the file somewhere it will keep.', 'ok');
+  } catch (e) { vNote('Backup failed: ' + e.message, 'warn'); }
+}
+
+async function importAll(input) {
+  const f = input.files && input.files[0];
+  if (!f) return;
+  try {
+    const text = await f.text();
+    const data = JSON.parse(text);
+    if (!data || data.format !== 'iron-gold-uprising/1') { vNote('That is not an Uprising backup file.', 'warn'); return; }
+    let n = 0;
+    for (const k in (data.library || {})) { await window.iguBridge.set(k, data.library[k]); n++; }
+    try { for (const k in (data.rising || {})) { localStorage.setItem(k, data.rising[k]); n++; } } catch(e){}
+    Object.keys(frames).forEach(id => { frames[id].remove(); delete frames[id];
+      const d = document.getElementById('dot-'+id); if (d) d.classList.remove('live'); });
+    vNote('Restored ' + n + ' record' + (n===1?'':'s') + ' from ' + (data.saved||'').slice(0,10) + '. Open an instrument to confirm.', 'ok');
+  } catch (e) { vNote('Restore failed: ' + e.message, 'warn'); }
+  input.value = '';
+}
+
+function showLastBackup() {
+  let iso = null;
+  try { iso = localStorage.getItem('igu__lastBackup'); } catch(e){}
+  const el = document.getElementById('vLast');
+  if (!iso) { el.textContent = 'no backup yet'; el.style.color = ''; return; }
+  const days = Math.floor((Date.now() - new Date(iso)) / 86400000);
+  el.textContent = days === 0 ? 'backed up today' : 'backed up ' + days + ' day' + (days===1?'':'s') + ' ago';
+  el.style.color = days >= 7 ? '#d9a06a' : '';
+}
+showLastBackup();
+
+/* open with #backup (or ?backup) to run a backup on load — for the weekly shortcut */
+if (location.hash === '#backup' || location.search.indexOf('backup') > -1) {
+  setTimeout(() => exportAll(true), 500);
+}
 
 /* ===== stage ===== */
 const frames = {};
